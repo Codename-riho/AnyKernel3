@@ -471,15 +471,15 @@ verify_image() {
   vi_img="$1"
   ui_print "Memverifikasi SHA-256 | Verifying: $vi_img"
   if ! checksum_for "$vi_img"; then
-    abort "⚠️ Checksum not found. Installation aborted." \
+    abort "! Checksum not found. Installation aborted." \
       "SHA256SUMS tidak memuat $vi_img | SHA256SUMS has no entry for $vi_img"
   fi
   if ! sha256_of "$AKHOME/$vi_img"; then
-    abort "⚠️ Cannot verify image. Installation aborted." \
+    abort "! Cannot verify image. Installation aborted." \
       "sha256sum tidak tersedia | sha256sum not available"
   fi
   if [ "$sha_result" != "$sha_expected" ]; then
-    abort "⚠️ Your ZIP is corrupt. Installation aborted." \
+    abort "! Your ZIP is corrupt. Installation aborted." \
       "SHA-256 mismatch: $vi_img | SHA-256 tidak cocok"
   fi
   ui_print "SHA-256 OK: $vi_img"

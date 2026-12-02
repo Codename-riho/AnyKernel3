@@ -420,7 +420,73 @@ choose() {
 }
 
 ########################################################################
-# [5] PROSES PEMILIHAN
+# [5] VERIFIKASI IMAGE
+########################################################################
+# Packager: dari root zip, buat checksum dengan
+#   sha256sum Image.* > SHA256SUMS
+
+# Hitung SHA-256 file; hasil di $sha_result.
+sha256_of() {
+  local sha_out
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha_out=$(sha256sum "$1" 2>/dev/null) || return 1
+  elif [ -x "$BIN/busybox" ]; then
+    sha_out=$("$BIN/busybox" sha256sum "$1" 2>/dev/null) || return 1
+  elif command -v toybox >/dev/null 2>&1; then
+    sha_out=$(toybox sha256sum "$1" 2>/dev/null) || return 1
+  else
+    return 1
+  fi
+  sha_result="${sha_out%% *}"
+  sha_result="${sha_result#\\}"
+  [ -n "$sha_result" ] || return 1
+}
+
+# Cari checksum image di $AKHOME/SHA256SUMS; hasil di $sha_expected.
+checksum_for() {
+  local cs_img cs_file cs_line cs_sum cs_name
+  cs_img="$1"
+  sha_expected=""
+  cs_file="$AKHOME/SHA256SUMS"
+  [ -f "$cs_file" ] || return 1
+  while IFS= read -r cs_line || [ -n "$cs_line" ]; do
+    cs_line="${cs_line%"$CR"}"
+    case "$cs_line" in ''|'#'*) continue ;; esac
+    IFS=' ' read -r cs_sum cs_name _ <<EOF_SUM
+$cs_line
+EOF_SUM
+    [ -n "$cs_sum" ] && [ -n "$cs_name" ] || continue
+    cs_sum="${cs_sum#\\}"
+    cs_name="${cs_name#\*}"
+    [ "${cs_name##*/}" = "$cs_img" ] || continue
+    sha_expected=$(lower "$cs_sum")
+    return 0
+  done < "$cs_file"
+  return 1
+}
+
+# Verifikasi image terpilih; abort jika checksum hilang atau tidak cocok.
+verify_image() {
+  local vi_img
+  vi_img="$1"
+  ui_print "Memverifikasi SHA-256 | Verifying: $vi_img"
+  if ! checksum_for "$vi_img"; then
+    abort "⚠️ Checksum not found. Installation aborted." \
+      "SHA256SUMS tidak memuat $vi_img | SHA256SUMS has no entry for $vi_img"
+  fi
+  if ! sha256_of "$AKHOME/$vi_img"; then
+    abort "⚠️ Cannot verify image. Installation aborted." \
+      "sha256sum tidak tersedia | sha256sum not available"
+  fi
+  if [ "$sha_result" != "$sha_expected" ]; then
+    abort "⚠️ Your ZIP is corrupt. Installation aborted." \
+      "SHA-256 mismatch: $vi_img | SHA-256 tidak cocok"
+  fi
+  ui_print "SHA-256 OK: $vi_img"
+}
+
+########################################################################
+# [6] PROSES PEMILIHAN
 ########################################################################
 ui_print " "
 detect_env
@@ -452,6 +518,8 @@ box_wrap "Tersedia  : " "$AVAIL"
 box_line
 ui_print " "
 
+verify_image "$selected_kernel"
+
 if mv -f "$AKHOME/$selected_kernel" "$AKHOME/Image" 2>/dev/null && [ -s "$AKHOME/Image" ]; then
   ui_print "Flashing: $selected_kernel"
 else
@@ -459,7 +527,7 @@ else
 fi
 
 ########################################################################
-# [6] BOOT INSTALL
+# [7] BOOT INSTALL
 ########################################################################
 # boot install
 if [ -L "/dev/block/bootdevice/by-name/init_boot_a" ] || [ -L "/dev/block/by-name/init_boot_a" ]; then

@@ -408,15 +408,52 @@ choose() {
     box_line
     box_row "$ch_title"
     box_line
-    box_row ">>> SKIPPED"
+    case "$ch_dim:$sel_result" in
+      kernel:gkica)
+        box_row ">>> Using GKICA Kernel, selection disabled" ;;
+      kernel:*)
+        box_row ">>> Only $(label_of "$sel_result") Kernel" ;;
+      *)
+        box_row ">>> SKIPPED"
+        box_row ""
+        box_row "Hanya satu opsi | Only one option" ;;
+    esac
     box_row ""
-    box_row "Hanya satu opsi | Only one option"
     box_row ">> $(label_of "$sel_result")"
     box_line
     return 0
   fi
 
   select_option "$ch_title" "$ch_def" "$ch_pre" "$ch_vals"
+}
+
+# Konfirmasi flash saat hanya ada satu image. Tanpa tombol atau timeout = lanjut flash.
+confirm_flash() {
+  local cf_rc
+  if ! can_use_keys; then
+    ui_print "  ! Tombol tidak tersedia, lanjut flash otomatis | Keys unavailable, flashing automatically"
+    return 0
+  fi
+
+  [ -z "${input_cleared:-}" ] && { clear_input; input_cleared=1; }
+
+  ui_print " "
+  box_line
+  box_row "Flash kernel ini? | Flash this kernel?"
+  box_line
+  box_row "[Vol +]  Flash  (default)"
+  box_row "[Vol -]  Batal | Cancel"
+  box_row ""
+  box_row "Tanpa input ${INPUT_WAIT} detik = Flash"
+  box_line
+  read_key; cf_rc=$?
+  clear_input
+
+  case $cf_rc in
+    1) ui_print "  > Dikonfirmasi | Confirmed : Flash" ;;
+    2|4) abort "Dibatalkan oleh user | canceled by user." ;;
+    *) ui_print "  > Tanpa input | No input : Flash (default)" ;;
+  esac
 }
 
 ########################################################################
@@ -493,11 +530,20 @@ detect_env
 ui_print "Environment mode : $env_name"
 ui_print "Image tersedia : $AVAIL"
 
-choose kernel "$pre_kernel" "$DEFAULT_KERNEL_TYPE" kernel
-kernel_type="$sel_result"; kernel_how="$sel_how"
+# Satu image saja: lewati menu pilihan, cukup ringkasan + konfirmasi flash.
+single_image=0
+case "$AVAIL" in *" "*) ;; *) single_image=1 ;; esac
 
-choose ksu "$pre_ksu" "$DEFAULT_KSU_TYPE" ksu "$kernel_type"
-ksu_type="$sel_result"; ksu_how="$sel_how"
+if [ "$single_image" -eq 1 ]; then
+  kernel_type="${AVAIL%%.*}"; kernel_how="otomatis (hanya tersedia)"
+  ksu_type="${AVAIL#*.}";     ksu_how="otomatis (hanya tersedia)"
+else
+  choose kernel "$pre_kernel" "$DEFAULT_KERNEL_TYPE" kernel
+  kernel_type="$sel_result"; kernel_how="$sel_how"
+
+  choose ksu "$pre_ksu" "$DEFAULT_KSU_TYPE" ksu "$kernel_type"
+  ksu_type="$sel_result"; ksu_how="$sel_how"
+fi
 
 # Tentukan dan validasi image terpilih (harus salah satu image yang ada di paket)
 selected_kernel="Image.${kernel_type}.${ksu_type}"
@@ -508,6 +554,7 @@ esac
 [ -s "$AKHOME/$selected_kernel" ] || abort "Kernel file kosong/tidak ditemukan: $selected_kernel"
 
 ui_print " "
+[ "$single_image" -eq 1 ] && ui_print "Single kernel image found. Waiting for your confirmation..."
 box_line
 box_row "Ringkasan Pilihan | Summary of options"
 box_line
@@ -516,6 +563,11 @@ box_row "KernelSU  : $(label_of "$ksu_type")  [$ksu_how]"
 box_row "Image     : $selected_kernel"
 box_wrap "Tersedia  : " "$AVAIL"
 box_line
+
+# Konfirmasi hanya bila tidak ada preset (env/nama zip/cryo.conf) dan image tunggal.
+if [ "$single_image" -eq 1 ] && [ -z "$pre_kernel" ] && [ -z "$pre_ksu" ]; then
+  confirm_flash
+fi
 ui_print " "
 
 verify_image "$selected_kernel"

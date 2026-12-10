@@ -7,7 +7,7 @@
 # global properties
 # shellcheck disable=SC2289
 properties() { '
-kernel.string=by dyatz685 @ github
+kernel.string=by Project-Cryo @ github
 do.devicecheck=1
 do.modules=0
 do.systemless=0
@@ -109,21 +109,34 @@ lower() { printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]'; }
 # [3] DETEKSI LINGKUNGAN & PILIHAN OTOMATIS
 ########################################################################
 detect_env() {
-  local de_props de_ps
+  local de_props de_ps de_p
 
   if [ "${BOOTMODE:-}" = "true" ]; then
     env_name="Android"
     return 0
   fi
 
-  # Satu panggilan getprop untuk semua properti yang dicek.
+  # Dijalankan dari aplikasi (zip/AKHOME ada di folder data app) = pasti Android
+  for de_p in "${ZIPFILE:-}" "${AKHOME:-}" "${PWD:-}"; do
+    case "$de_p" in
+      /data/user/*|/data/user_de/*|/data/data/*) env_name="Android"; return 0 ;;
+    esac
+  done
+
+  # getprop: coba PATH dulu, lalu path absolut
   de_props=$(getprop 2>/dev/null)
+  [ -n "$de_props" ] || de_props=$(/system/bin/getprop 2>/dev/null)
   case "$de_props" in
     *"[sys.boot_completed]: [1]"*|*"[init.svc.zygote]: [running]"*|*"[init.svc.zygote_secondary]: [running]"*)
       env_name="Android"; return 0 ;;
   esac
 
-  # ps juga mahal; simpan satu snapshot untuk deteksi Android dan recovery.
+  # Cek proses lewat pidof dan /proc (tanpa tergantung ps)
+  if [ -n "$(pidof zygote64 zygote system_server 2>/dev/null)" ] \
+    || grep -qsa -e zygote -e system_server /proc/[0-9]*/cmdline 2>/dev/null; then
+    env_name="Android"; return 0
+  fi
+
   de_ps=$(ps -A 2>/dev/null) || de_ps=$(ps 2>/dev/null)
   case "$de_ps" in
     *zygote*|*system_server*) env_name="Android"; return 0 ;;
